@@ -61,7 +61,7 @@ def get_db():
         )
     return supabase
 
-
+@app.get("/api")
 @app.get("/")
 def home():
     return {
