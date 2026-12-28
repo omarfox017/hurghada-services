@@ -1,33 +1,39 @@
 
 import os
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from supabase import create_client, Client
 
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
 
-supabase: Client | None = None
+supabase: Optional[Client] = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global supabase
 
-    if SUPABASE_URL and SUPABASE_SERVICE_KEY:
-        supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
+    url = os.getenv("SUPABASE_URL")
+    key = os.getenv("SUPABASE_SERVICE_KEY")
+
+    if url and key:
+        supabase = create_client(url, key)
 
     yield
+
+    supabase = None
 
 
 app = FastAPI(
     title="Hurghada Services API",
+    description="Backend API for Hurghada Services",
     version="1.0.0",
     lifespan=lifespan
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -35,22 +41,25 @@ app.add_middleware(
         "https://hurghada-services-nu.vercel.app"
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
-class HealthResponse(BaseModel):
-    status: str
-    database: str
-
-
 class CustomerCreate(BaseModel):
-    full_name: str = Field(min_length=2, max_length=120)
-    preferred_language: str = "en"
-    residence_location_id: str | None = None
-    telegram_user_id: int | None = None
-    telegram_username: str | None = None
+    name: str
+    phone: Optional[str] = None
+    telegram_id: Optional[str] = None
+    language: Optional[str] = "en"
+
+
+def get_db():
+    if supabase is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Database connection is not configured"
+        )
+    return supabase
 
 
 @app.get("/")
@@ -61,69 +70,61 @@ def home():
     }
 
 
-@app.get("/health", response_model=HealthResponse)
+@app.get("/health")
 def health():
-    return HealthResponse(
-        status="ok",
-        database="connected" if supabase else "not_configured"
-    )
+    return {
+        "status": "healthy",
+        "service": "Hurghada Services"
+    }
 
 
 @app.get("/locations")
 def get_locations():
-    if not supabase:
-        raise HTTPException(503, "Database is not configured")
+    db = get_db()
 
-    result = (
-        supabase.table("locations")
-        .select("id,slug,name_en,name_ru,name_ar")
-        .eq("is_active", True)
-        .execute()
-    )
-    return result.data
+    try:
+        result = (
+            db.table("locations")
+            .select("*")
+            .execute()
+        )
+        return result.data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/categories")
 def get_categories():
-    if not supabase:
-        raise HTTPException(503, "Database is not configured")
+    db = get_db()
 
-    result = (
-        supabase.table("categories")
-        .select("id,slug,name_en,name_ru,name_ar,sort_order")
-        .eq("is_active", True)
-        .order("sort_order")
-        .execute()
-    )
-    return result.data
+    try:
+        result = (
+            db.table("categories")
+            .select("*")
+            .execute()
+        )
+        return result.data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/customers")
 def create_customer(customer: CustomerCreate):
-    if not supabase:
-        raise HTTPException(503, "Database is not configured")
-
-    data = customer.model_dump(exclude_none=True)
+    db = get_db()
 
     try:
-        if customer.telegram_user_id:
-            existing = (
-                supabase.table("customers")
-                .select("id")
-                .eq("telegram_user_id", customer.telegram_user_id)
-                .execute()
-            )
-
-            if existing.data:
-                return {"customer_id": existing.data[0]["id"]}
+        data = customer.model_dump(exclude_none=True)
 
         result = (
-            supabase.table("customers")
+            db.table("customers")
             .insert(data)
             .execute()
         )
 
-        return {"customer_id": result.data[0]["id"]}
+        return {
+            "success": True,
+            "customer": result.data
+        }
 
-    except Exception:
-        raise HTTPException(400, "Could not create customer")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
