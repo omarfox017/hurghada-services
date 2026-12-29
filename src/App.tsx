@@ -82,9 +82,10 @@ const copy = {
     changeProfile: 'Area / Profile',
     submitRequest: 'Send request',
     notes: 'Additional notes (optional)',
-    requestSent: 'Request saved locally for preview.',
+    requestSent: 'Request sent successfully! We will contact you soon.',
     profileSaved: 'Profile saved to database.',
     profileError: 'Could not save profile right now.',
+    requestError: 'Could not send request right now.',
     loading: 'Loading...',
     noResults: 'No matching services.',
   },
@@ -106,9 +107,10 @@ const copy = {
     changeProfile: 'Район / Профиль',
     submitRequest: 'Отправить заявку',
     notes: 'Дополнительные примечания (необязательно)',
-    requestSent: 'Заявка сохранена в предпросмотре.',
+    requestSent: 'Заявка успешно отправлена! Мы скоро свяжемся с вами.',
     profileSaved: 'Профиль сохранён в базе.',
     profileError: 'Не удалось сохранить профиль.',
+    requestError: 'Не удалось отправить заявку.',
     loading: 'Загрузка...',
     noResults: 'Услуги не найдены.',
   },
@@ -130,9 +132,10 @@ const copy = {
     changeProfile: 'المنطقة / الملف',
     submitRequest: 'إرسال الطلب',
     notes: 'ملاحظات إضافية (اختياري)',
-    requestSent: 'تم تسجيل الطلب مبدئياً للتجربة.',
+    requestSent: 'تم إرسال طلبك بنجاح! سنتواصل معك قريباً.',
     profileSaved: 'تم حفظ بياناتك بنجاح.',
     profileError: 'تعذر حفظ البيانات حالياً.',
+    requestError: 'تعذر إرسال الطلب حالياً.',
     loading: 'جاري التحميل...',
     noResults: 'لا توجد خدمات مطابقة.',
   },
@@ -190,7 +193,9 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [detailsText, setDetailsText] = useState('')
   const [notesText, setNotesText] = useState('')
+  const [sendingRequest, setSendingRequest] = useState(false)
   const [requestSentMsg, setRequestSentMsg] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<string | null>(null)
 
   const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user
   const t = copy[lang]
@@ -273,11 +278,36 @@ export default function App() {
     }
   }
 
-  function handleSendRequest(e: React.FormEvent) {
+  async function handleSendRequest(e: React.FormEvent) {
     e.preventDefault()
-    setRequestSentMsg(t.requestSent)
-    setDetailsText('')
-    setNotesText('')
+    if (!currentCategory) return
+
+    setSendingRequest(true)
+    setRequestError(null)
+    setRequestSentMsg(null)
+
+    try {
+      const res = await fetch(`${API_BASE}/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_id: customerId,
+          category_id: currentCategory.id,
+          location_id: residenceLocationId || null,
+          details: detailsText.trim(),
+          notes: notesText.trim() || null,
+          language: lang,
+        }),
+      })
+      if (!res.ok) throw new Error(await res.text())
+      setRequestSentMsg(t.requestSent)
+      setDetailsText('')
+      setNotesText('')
+    } catch (err) {
+      setRequestError(err instanceof Error ? err.message : t.requestError)
+    } finally {
+      setSendingRequest(false)
+    }
   }
 
   return (
@@ -308,17 +338,19 @@ export default function App() {
         <section className="panel">
           <h2>{t.chooseLang}</h2>
           <div className="grid">
-            <button onClick={() => setLang('ar')}>العربية (EG)</button>
-            <button onClick={() => setLang('en')}>English (GB)</button>
-            <button onClick={() => setLang('ru')}>Русский (RU)</button>
+            <button type="button" onClick={() => setLang('ar')}>العربية (EG)</button>
+            <button type="button" onClick={() => setLang('en')}>English (GB)</button>
+            <button type="button" onClick={() => setLang('ru')}>Русский (RU)</button>
           </div>
-          <button onClick={() => setStep('profile')}>{t.continueBtn}</button>
+          <button type="button" className="primary" onClick={() => setStep('profile')}>
+            {t.continueBtn}
+          </button>
         </section>
       )}
 
       {step === 'profile' && (
         <section className="panel">
-          <button onClick={() => setStep('language')}>
+          <button type="button" onClick={() => setStep('language')}>
             <ArrowLeft size={17} /> {t.back}
           </button>
           <h2>{t.profileTitle}</h2>
@@ -356,7 +388,7 @@ export default function App() {
                 ))}
               </select>
             </label>
-            {errorMsg && <p>{errorMsg}</p>}
+            {errorMsg && <p className="banner-err">{errorMsg}</p>}
             <button type="submit" disabled={savingProfile}>
               {savingProfile ? t.saving : t.saveProfile}
             </button>
@@ -366,7 +398,14 @@ export default function App() {
 
       {step === 'home' && currentCategory && (
         <section className="panel">
-          <button onClick={() => setSelectedSlug(null)}>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSlug(null)
+              setRequestError(null)
+              setRequestSentMsg(null)
+            }}
+          >
             <ArrowLeft size={17} /> {t.back}
           </button>
           <h2>{labelFor(currentCategory, lang)}</h2>
@@ -377,14 +416,25 @@ export default function App() {
             </p>
           )}
           <form onSubmit={handleSendRequest}>
-            <textarea required rows={4} value={detailsText} onChange={(e) => setDetailsText(e.target.value)} />
-            <textarea rows={2} value={notesText} onChange={(e) => setNotesText(e.target.value)} placeholder={t.notes} />
-            <button type="submit">
-              <Send size={16} /> {t.submitRequest}
+            <textarea
+              required
+              rows={4}
+              value={detailsText}
+              onChange={(e) => setDetailsText(e.target.value)}
+            />
+            <textarea
+              rows={2}
+              value={notesText}
+              onChange={(e) => setNotesText(e.target.value)}
+              placeholder={t.notes}
+            />
+            {requestError && <p className="banner-err">{requestError}</p>}
+            <button type="submit" disabled={sendingRequest}>
+              <Send size={16} /> {sendingRequest ? t.saving : t.submitRequest}
             </button>
           </form>
           {requestSentMsg && (
-            <p>
+            <p className="banner-ok">
               <CheckCircle2 size={16} /> {requestSentMsg}
             </p>
           )}
@@ -395,11 +445,11 @@ export default function App() {
         <>
           <div>
             <h2>{t.choose}</h2>
-            <button onClick={() => setStep('profile')}>
+            <button type="button" onClick={() => setStep('profile')}>
               {currentLocation ? labelFor(currentLocation, lang) : t.changeProfile}
             </button>
           </div>
-          {statusMsg && <p>{statusMsg}</p>}
+          {statusMsg && <p className="banner-ok">{statusMsg}</p>}
           <div>
             <Search size={18} />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} />
@@ -413,7 +463,15 @@ export default function App() {
               {filteredCategories.map((cat) => {
                 const Icon = iconBySlug[cat.slug] || Sparkles
                 return (
-                  <button key={cat.id} onClick={() => setSelectedSlug(cat.slug)}>
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSlug(cat.slug)
+                      setRequestError(null)
+                      setRequestSentMsg(null)
+                    }}
+                  >
                     <Icon size={25} />
                     <span>{labelFor(cat, lang)}</span>
                   </button>
