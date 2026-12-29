@@ -50,7 +50,7 @@ class ServiceRequestCreate(BaseModel):
     location_id: Optional[str] = None
     details: str
     notes: Optional[str] = None
-    language: str = "ar"
+    language: Optional[str] = "ar"
 
 
 def get_db() -> Client:
@@ -116,7 +116,7 @@ def upsert_customer(payload: CustomerCreate):
 @router.post("/requests")
 def create_service_request(payload: ServiceRequestCreate):
     db = get_db()
-    data = payload.model_dump(exclude_none=True)
+    data = payload.model_dump(exclude={"language"}, exclude_none=True)
     try:
         res = db.table("service_requests").insert(data).execute()
         return {"success": True, "request": res.data}
