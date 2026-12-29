@@ -53,7 +53,6 @@ declare global {
       WebApp?: {
         ready?: () => void
         expand?: () => void
-        initData?: string
         initDataUnsafe?: {
           user?: TelegramUser
         }
@@ -62,7 +61,7 @@ declare global {
   }
 }
 
-const API_BASE = 'https://hurghada-services-nu.vercel.app/api'
+const API_BASE = '/api'
 
 const copy = {
   en: {
@@ -83,9 +82,9 @@ const copy = {
     changeProfile: 'Area / Profile',
     submitRequest: 'Send request',
     notes: 'Additional notes (optional)',
-    requestSent: 'Request saved locally for preview. Backend request endpoint is next.',
+    requestSent: 'Request saved locally for preview.',
     profileSaved: 'Profile saved to database.',
-    profileError: 'Could not save profile right now. Please check your connection.',
+    profileError: 'Could not save profile right now.',
     loading: 'Loading...',
     noResults: 'No matching services.',
   },
@@ -107,9 +106,9 @@ const copy = {
     changeProfile: 'Район / Профиль',
     submitRequest: 'Отправить заявку',
     notes: 'Дополнительные примечания (необязательно)',
-    requestSent: 'Заявка сохранена в предпросмотре. Подключение заявок — следующий шаг.',
+    requestSent: 'Заявка сохранена в предпросмотре.',
     profileSaved: 'Профиль сохранён в базе.',
-    profileError: 'Не удалось сохранить профиль. Проверьте соединение.',
+    profileError: 'Не удалось сохранить профиль.',
     loading: 'Загрузка...',
     noResults: 'Услуги не найдены.',
   },
@@ -131,9 +130,9 @@ const copy = {
     changeProfile: 'المنطقة / الملف',
     submitRequest: 'إرسال الطلب',
     notes: 'ملاحظات إضافية (اختياري)',
-    requestSent: 'تم تسجيل الطلب مبدئياً للتجربة. ربط إرسال الطلبات بالـ API هو الخطوة القادمة.',
+    requestSent: 'تم تسجيل الطلب مبدئياً للتجربة.',
     profileSaved: 'تم حفظ بياناتك بنجاح.',
-    profileError: 'تعذر حفظ البيانات حالياً، حاول مرة أخرى.',
+    profileError: 'تعذر حفظ البيانات حالياً.',
     loading: 'جاري التحميل...',
     noResults: 'لا توجد خدمات مطابقة.',
   },
@@ -206,50 +205,25 @@ export default function App() {
       if (combinedName) setFullName((prev) => prev || combinedName)
     }
 
-    const savedLang = localStorage.getItem('hs_lang') as Lang | null
-    const savedName = localStorage.getItem('hs_name')
-    const savedPhone = localStorage.getItem('hs_phone')
-    const savedContact = localStorage.getItem('hs_contact') as 'WhatsApp' | 'Telegram' | 'Phone' | null
-    const savedLoc = localStorage.getItem('hs_location_id')
-    const savedCustomerId = localStorage.getItem('hs_customer_id')
-
-    if (savedLang && ['ar', 'en', 'ru'].includes(savedLang)) setLang(savedLang)
-    if (savedName) setFullName(savedName)
-    if (savedPhone) setPhone(savedPhone)
-    if (savedContact) setContactMethod(savedContact)
-    if (savedLoc) setResidenceLocationId(savedLoc)
-    if (savedCustomerId) setCustomerId(savedCustomerId)
-
     async function loadMeta() {
       try {
         const [locRes, catRes] = await Promise.all([
           fetch(`${API_BASE}/locations`),
           fetch(`${API_BASE}/categories`),
         ])
-
         if (locRes.ok) {
           const locData: LocationItem[] = await locRes.json()
-          const activeLocs = locData.filter((l) => l.is_active !== false)
-          setLocations(activeLocs)
-          if (activeLocs.length > 0) {
-            setResidenceLocationId((prev) => prev || activeLocs[0].id)
-          }
+          setLocations(locData)
+          if (locData.length > 0) setResidenceLocationId((prev) => prev || locData[0].id)
         }
-
         if (catRes.ok) {
           const catData: CategoryItem[] = await catRes.json()
-          const activeCats = catData
-            .filter((c) => c.is_active !== false)
-            .sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99))
-          if (activeCats.length > 0) setCategories(activeCats)
+          if (catData.length > 0) setCategories(catData)
         }
-      } catch {
-        // Keep fallback categories if network fails
       } finally {
         setLoadingMeta(false)
       }
     }
-
     loadMeta()
   }, [])
 
@@ -264,60 +238,36 @@ export default function App() {
   const currentCategory = categories.find((c) => c.slug === selectedSlug) || null
   const currentLocation = locations.find((l) => l.id === residenceLocationId) || null
 
-  function selectLanguage(nextLang: Lang) {
-    setLang(nextLang)
-    localStorage.setItem('hs_lang', nextLang)
-    setStatusMsg(null)
-    setErrorMsg(null)
-  }
-
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault()
     setErrorMsg(null)
     setStatusMsg(null)
-
     const cleanName = fullName.trim()
     if (!cleanName) return
 
     setSavingProfile(true)
-    localStorage.setItem('hs_lang', lang)
-    localStorage.setItem('hs_name', cleanName)
-    localStorage.setItem('hs_phone', phone.trim())
-    localStorage.setItem('hs_contact', contactMethod)
-    if (residenceLocationId) localStorage.setItem('hs_location_id', residenceLocationId)
-
     try {
-      const payload = {
-        full_name: cleanName,
-        phone: phone.trim() || null,
-        telegram_user_id: tgUser?.id ?? null,
-        telegram_username: tgUser?.username ?? null,
-        contact_method: contactMethod,
-        preferred_language: lang,
-        resedince_location_id: residenceLocationId || null,
-      }
-
       const res = await fetch(`${API_BASE}/customers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          full_name: cleanName,
+          phone: phone.trim() || null,
+          telegram_user_id: tgUser?.id ?? null,
+          telegram_username: tgUser?.username ?? null,
+          contact_method: contactMethod,
+          preferred_language: lang,
+          residence_location_id: residenceLocationId || null,
+        }),
       })
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`)
-      }
-
+      if (!res.ok) throw new Error(await res.text())
       const data = await res.json()
       const createdId = data?.customer?.[0]?.id ?? null
-      if (createdId) {
-        setCustomerId(createdId)
-        localStorage.setItem('hs_customer_id', createdId)
-      }
-
+      if (createdId) setCustomerId(createdId)
       setStatusMsg(t.profileSaved)
       setStep('home')
-    } catch {
-      setErrorMsg(t.profileError)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : t.profileError)
     } finally {
       setSavingProfile(false)
     }
@@ -343,10 +293,9 @@ export default function App() {
           <select
             value={lang}
             onChange={(e) => {
-              selectLanguage(e.target.value as Lang)
+              setLang(e.target.value as Lang)
               setSelectedSlug(null)
             }}
-            aria-label="Language"
           >
             <option value="ar">عربي</option>
             <option value="en">EN</option>
@@ -359,50 +308,29 @@ export default function App() {
         <section className="panel">
           <h2>{t.chooseLang}</h2>
           <div className="grid">
-            <button className="service" onClick={() => selectLanguage('ar')}>
-              <span>العربية (EG)</span>
-            </button>
-            <button className="service" onClick={() => selectLanguage('en')}>
-              <span>English (GB)</span>
-            </button>
-            <button className="service" onClick={() => selectLanguage('ru')}>
-              <span>Русский (RU)</span>
-            </button>
+            <button onClick={() => setLang('ar')}>العربية (EG)</button>
+            <button onClick={() => setLang('en')}>English (GB)</button>
+            <button onClick={() => setLang('ru')}>Русский (RU)</button>
           </div>
-          <button className="back" onClick={() => setStep('profile')}>
-            {t.continueBtn}
-          </button>
+          <button onClick={() => setStep('profile')}>{t.continueBtn}</button>
         </section>
       )}
 
       {step === 'profile' && (
         <section className="panel">
-          <button className="back" onClick={() => setStep('language')}>
-            <ArrowLeft size={17} />
-            {t.back}
+          <button onClick={() => setStep('language')}>
+            <ArrowLeft size={17} /> {t.back}
           </button>
           <h2>{t.profileTitle}</h2>
-
-          <form onSubmit={handleSaveProfile} className="form">
+          <form onSubmit={handleSaveProfile}>
             <label>
               {t.fullName}
-              <input
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder={t.fullName}
-              />
+              <input required value={fullName} onChange={(e) => setFullName(e.target.value)} />
             </label>
-
             <label>
               {t.phone}
-              <input
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+20..."
-              />
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} />
             </label>
-
             <label>
               {t.contactMethod}
               <select
@@ -414,12 +342,8 @@ export default function App() {
                 <option value="Phone">Phone</option>
               </select>
             </label>
-
             <label>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <MapPin size={16} />
-                {t.residenceLocation}
-              </span>
+              <MapPin size={16} /> {t.residenceLocation}
               <select
                 value={residenceLocationId}
                 onChange={(e) => setResidenceLocationId(e.target.value)}
@@ -432,10 +356,8 @@ export default function App() {
                 ))}
               </select>
             </label>
-
-            {errorMsg && <p className="muted">{errorMsg}</p>}
-
-            <button className="back" type="submit" disabled={savingProfile}>
+            {errorMsg && <p>{errorMsg}</p>}
+            <button type="submit" disabled={savingProfile}>
               {savingProfile ? t.saving : t.saveProfile}
             </button>
           </form>
@@ -444,58 +366,26 @@ export default function App() {
 
       {step === 'home' && currentCategory && (
         <section className="panel">
-          <button
-            className="back"
-            onClick={() => {
-              setSelectedSlug(null)
-              setRequestSentMsg(null)
-            }}
-          >
-            <ArrowLeft size={17} />
-            {t.back}
+          <button onClick={() => setSelectedSlug(null)}>
+            <ArrowLeft size={17} /> {t.back}
           </button>
-
-          {(() => {
-            const Icon = iconBySlug[currentCategory.slug] || Sparkles
-            return (
-              <div className="large-icon">
-                <Icon size={34} />
-              </div>
-            )
-          })()}
-
           <h2>{labelFor(currentCategory, lang)}</h2>
           {currentLocation && (
-            <p className="muted">
+            <p>
               {labelFor(currentLocation, lang)}
               {customerId ? ` · ID: ${customerId.slice(0, 8)}` : ''}
             </p>
           )}
-
-          <form onSubmit={handleSendRequest} className="form">
-            <textarea
-              required
-              rows={4}
-              value={detailsText}
-              onChange={(e) => setDetailsText(e.target.value)}
-              placeholder={labelFor(currentCategory, lang)}
-            />
-            <textarea
-              rows={2}
-              value={notesText}
-              onChange={(e) => setNotesText(e.target.value)}
-              placeholder={t.notes}
-            />
-            <button className="back" type="submit">
-              <Send size={16} />
-              {t.submitRequest}
+          <form onSubmit={handleSendRequest}>
+            <textarea required rows={4} value={detailsText} onChange={(e) => setDetailsText(e.target.value)} />
+            <textarea rows={2} value={notesText} onChange={(e) => setNotesText(e.target.value)} placeholder={t.notes} />
+            <button type="submit">
+              <Send size={16} /> {t.submitRequest}
             </button>
           </form>
-
           {requestSentMsg && (
-            <p className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <CheckCircle2 size={16} />
-              {requestSentMsg}
+            <p>
+              <CheckCircle2 size={16} /> {requestSentMsg}
             </p>
           )}
         </section>
@@ -503,46 +393,29 @@ export default function App() {
 
       {step === 'home' && !currentCategory && (
         <>
-          <div className="top" style={{ justifyContent: 'space-between', marginTop: 8 }}>
-            <h2 className="section-title">{t.choose}</h2>
-            <button className="back" onClick={() => setStep('profile')}>
+          <div>
+            <h2>{t.choose}</h2>
+            <button onClick={() => setStep('profile')}>
               {currentLocation ? labelFor(currentLocation, lang) : t.changeProfile}
             </button>
           </div>
-
-          {statusMsg && <p className="muted">{statusMsg}</p>}
-
-          <div className="search">
+          {statusMsg && <p>{statusMsg}</p>}
+          <div>
             <Search size={18} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t.search}
-            />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} />
           </div>
-
           {loadingMeta ? (
-            <p className="muted">{t.loading}</p>
+            <p>{t.loading}</p>
           ) : filteredCategories.length === 0 ? (
-            <p className="muted">{t.noResults}</p>
+            <p>{t.noResults}</p>
           ) : (
             <section className="grid">
               {filteredCategories.map((cat) => {
                 const Icon = iconBySlug[cat.slug] || Sparkles
                 return (
-                  <button
-                    className="service"
-                    key={cat.id || cat.slug}
-                    onClick={() => {
-                      setSelectedSlug(cat.slug)
-                      setRequestSentMsg(null)
-                    }}
-                  >
-                    <span className="service-icon">
-                      <Icon size={25} />
-                    </span>
+                  <button key={cat.id} onClick={() => setSelectedSlug(cat.slug)}>
+                    <Icon size={25} />
                     <span>{labelFor(cat, lang)}</span>
-                    <span className="chevron">›</span>
                   </button>
                 )
               })}
@@ -550,8 +423,6 @@ export default function App() {
           )}
         </>
       )}
-
-      <footer>Hurghada Services · Connected Preview</footer>
     </main>
   )
 }
