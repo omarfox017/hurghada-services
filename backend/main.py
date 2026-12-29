@@ -40,10 +40,13 @@ router = APIRouter(prefix="/api")
 
 
 class CustomerCreate(BaseModel):
-    name: str
+    full_name: str
     phone: Optional[str] = None
-    telegram_id: Optional[str] = None
-    language: Optional[str] = "en"
+    telegram_user_id: Optional[int] = None
+    telegram_username: Optional[str] = None
+    contact_method: Optional[str] = None
+    prefered_language: Optional[str] = "en"
+    resedince_location_id: Optional[str] = None
 
 
 def get_db() -> Client:
