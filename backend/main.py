@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
     supabase = None
 
 
-app = FastAPI(title="Hurghada Services API", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="Hurghada Services API", version="2.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -44,6 +44,15 @@ class CustomerCreate(BaseModel):
     residence_location_id: Optional[str] = None
 
 
+class ServiceRequestCreate(BaseModel):
+    customer_id: Optional[str] = None
+    category_id: str
+    location_id: Optional[str] = None
+    details: str
+    notes: Optional[str] = None
+    language: str = "ar"
+
+
 def get_db() -> Client:
     if supabase is None:
         raise HTTPException(status_code=503, detail="Database not configured")
@@ -52,7 +61,7 @@ def get_db() -> Client:
 
 @router.get("/health")
 def health():
-    return {"status": "healthy", "version": "clean-v2"}
+    return {"status": "healthy", "version": "clean-v2.1"}
 
 
 @router.get("/locations")
@@ -76,11 +85,41 @@ def list_categories():
 
 
 @router.post("/customers")
-def create_customer(payload: CustomerCreate):
+def upsert_customer(payload: CustomerCreate):
     db = get_db()
+    data = payload.model_dump(exclude_none=True)
     try:
-        res = db.table("customers").insert(payload.model_dump(exclude_none=True)).execute()
-        return {"success": True, "customer": res.data}
+        if payload.telegram_user_id is not None:
+            existing = (
+                db.table("customers")
+                .select("id")
+                .eq("telegram_user_id", payload.telegram_user_id)
+                .limit(1)
+                .execute()
+            )
+            if existing.data:
+                customer_id = existing.data[0]["id"]
+                res = (
+                    db.table("customers")
+                    .update(data)
+                    .eq("id", customer_id)
+                    .execute()
+                )
+                return {"success": True, "mode": "updated", "customer": res.data}
+
+        res = db.table("customers").insert(data).execute()
+        return {"success": True, "mode": "created", "customer": res.data}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/requests")
+def create_service_request(payload: ServiceRequestCreate):
+    db = get_db()
+    data = payload.model_dump(exclude_none=True)
+    try:
+        res = db.table("service_requests").insert(data).execute()
+        return {"success": True, "request": res.data}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
