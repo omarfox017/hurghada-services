@@ -45,6 +45,7 @@ class CustomerCreate(BaseModel):
     telegram_user_id: Optional[int] = None
     telegram_username: Optional[str] = None
     contact_method: Optional[str] = None
+    preferred_language: Optional[str] = None
     prefered_language: Optional[str] = "en"
     resedince_location_id: Optional[str] = None
 
@@ -100,6 +101,9 @@ def create_customer(customer: CustomerCreate):
     db = get_db()
     try:
         data = customer.model_dump(exclude_none=True)
+        lang_value = data.pop("preferred_language", None) or data.pop("prefered_language", "en")
+        data["preferred_language"] = lang_value
+
         result = db.table("customers").insert(data).execute()
         return {
             "success": True,
