@@ -21,16 +21,11 @@ async def lifespan(app: FastAPI):
     supabase = None
 
 
-app = FastAPI(
-    title="Hurghada Services API",
-    description="Backend API for Hurghada Services",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+app = FastAPI(title="Hurghada Services API", version="2.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://hurghada-services-nu.vercel.app"],
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -44,73 +39,50 @@ class CustomerCreate(BaseModel):
     phone: Optional[str] = None
     telegram_user_id: Optional[int] = None
     telegram_username: Optional[str] = None
-    contact_method: Optional[str] = None
-    preferred_language: Optional[str] = None
-    prefered_language: Optional[str] = "en"
-    resedince_location_id: Optional[str] = None
+    contact_method: str = "WhatsApp"
+    preferred_language: str = "ar"
+    residence_location_id: Optional[str] = None
 
 
 def get_db() -> Client:
     if supabase is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Database connection is not configured",
-        )
+        raise HTTPException(status_code=503, detail="Database not configured")
     return supabase
-
-
-@router.get("")
-@router.get("/")
-def home():
-    return {
-        "message": "Welcome to Hurghada Services API",
-        "status": "running",
-    }
 
 
 @router.get("/health")
 def health():
-    return {
-        "status": "healthy",
-        "service": "Hurghada Services",
-    }
+    return {"status": "healthy", "version": "clean-v2"}
 
 
 @router.get("/locations")
-def get_locations():
+def list_locations():
     db = get_db()
     try:
-        result = db.table("locations").select("*").execute()
-        return result.data
+        res = db.table("locations").select("*").eq("is_active", True).execute()
+        return res.data
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/categories")
-def get_categories():
+def list_categories():
     db = get_db()
     try:
-        result = db.table("categories").select("*").execute()
-        return result.data
+        res = db.table("categories").select("*").eq("is_active", True).order("sort_order").execute()
+        return res.data
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/customers")
-def create_customer(customer: CustomerCreate):
+def create_customer(payload: CustomerCreate):
     db = get_db()
     try:
-        data = customer.model_dump(exclude_none=True)
-        lang_value = data.pop("preferred_language", None) or data.pop("prefered_language", "en")
-        data["preferred_language"] = lang_value
-
-        result = db.table("customers").insert(data).execute()
-        return {
-            "success": True,
-            "customer": result.data,
-        }
+        res = db.table("customers").insert(payload.model_dump(exclude_none=True)).execute()
+        return {"success": True, "customer": res.data}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 app.include_router(router)
